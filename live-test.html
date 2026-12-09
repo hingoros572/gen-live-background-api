@@ -49,7 +49,8 @@
   let room = null;
   let currentRole = null;
   const status = message => $("status").textContent = "Status: " + message;
-  $("api").value = window.location.origin;\n  const apiBase = () => window.location.origin;
+  $("api").value = window.location.origin;
+  const apiBase = () => window.location.origin;
   function addTrack(track, participant) {
     const element = track.attach();
     if (track.kind === Track.Kind.Video) {
