@@ -1,0 +1,9 @@
+{
+  "name": "gen-live-background-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone background API and LiveKit streaming engine for Gen Video Live testing",
+  "dependencies": {
+    "livekit-server-sdk": "^2.15.3"
+  }
+}
