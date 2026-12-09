@@ -65,7 +65,7 @@ module.exports = async function handler(req, res) {
     });
 
     return send(res, 200, {
-      serverUrl: LIVEKIT_URL,
+      serverUrl: LIVEKIT_URL.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:"),
       token: await token.toJwt(),
       roomName,
       identity,
