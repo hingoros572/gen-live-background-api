@@ -80,8 +80,14 @@
         method: "POST", headers: {"Content-Type":"application/json"},
         body: JSON.stringify({roomName, role, displayName:$("name").value.trim()})
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Token request failed");
+      const raw = await response.text();
+      let data;
+      try { data = JSON.parse(raw); }
+      catch {
+        const preview = raw.replace(/\\s+/g, " ").slice(0, 220);
+        throw new Error("API ne JSON ke bajaye HTML/text bheja (HTTP " + response.status + "): " + preview);
+      }
+      if (!response.ok) throw new Error(data.error || "Token request failed (HTTP " + response.status + ")");
       room = new Room({adaptiveStream:true,dynacast:true});
       currentRole = role;
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => addTrack(track, participant));
@@ -119,8 +125,14 @@
         method:"POST", headers:{"Content-Type":"application/json","X-Live-Admin-Key":$("admin").value},
         body:JSON.stringify({roomName})
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "End request failed");
+      const raw = await response.text();
+      let data;
+      try { data = JSON.parse(raw); }
+      catch {
+        const preview = raw.replace(/\\s+/g, " ").slice(0, 220);
+        throw new Error("End API ne JSON ke bajaye HTML/text bheja (HTTP " + response.status + "): " + preview);
+      }
+      if (!response.ok) throw new Error(data.error || "End request failed (HTTP " + response.status + ")");
       await disconnect(); status("Live room ended: " + roomName);
     } catch (error) { status("Error: " + error.message); }
   };
