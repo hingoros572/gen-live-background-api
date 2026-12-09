@@ -44,7 +44,7 @@
   </div>
 </div>
 <script type="module">
-  import { Room, RoomEvent, Track } from "https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs";
+  import { Room, RoomEvent, Track, createLocalTracks } from "https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs";
   const $ = id => document.getElementById(id);
   let room = null;
   let currentRole = null;
@@ -105,7 +105,7 @@
       room.on(RoomEvent.Disconnected, reason => { if (!suppressDisconnectStatus) status("Disconnected by LiveKit. Reason: " + (reason ?? "not provided")); });
       await room.connect(data.serverUrl, data.token);
       if (role === "host") {
-        const tracks = await Room.createLocalTracks({audio:true,video:true});
+        const tracks = await createLocalTracks({audio:true,video:true});
         for (const track of tracks) await room.localParticipant.publishTrack(track);
         for (const publication of room.localParticipant.trackPublications.values()) {
           if (publication.track) addTrack(publication.track, room.localParticipant);
