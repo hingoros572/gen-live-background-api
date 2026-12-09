@@ -1,75 +1,95 @@
 const { AccessToken, RoomServiceClient } = require("livekit-server-sdk");
+const FIREBASE_WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || "AIzaSyCoE-u18gD7wBg20dtLBtctQbM6KHzUFtk";
 
 function send(res, status, body) {
   res.status(status).setHeader("Content-Type", "application/json").json(body);
+}
+function parseMetadata(value) {
+  try { return typeof value === "string" ? JSON.parse(value || "{}") : (value || {}); }
+  catch (_) { return {}; }
+}
+async function verifyFirebaseUid(req) {
+  const header = req.headers.authorization || req.headers.Authorization || "";
+  const match = String(header).match(/^Bearer\s+(.+)$/i);
+  if (!match) return null;
+  const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(FIREBASE_WEB_API_KEY), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ idToken: match[1] })
+  });
+  const data = await response.json();
+  if (!response.ok || !data.users || !data.users[0] || !data.users[0].localId) return null;
+  return data.users[0].localId;
 }
 
 module.exports = async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   if (req.method === "OPTIONS") return res.status(204).end();
   if (req.method !== "POST") return send(res, 405, { error: "Use POST." });
 
   const { LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET } = process.env;
-  const configured = {
-    LIVEKIT_URL: Boolean(String(LIVEKIT_URL || "").trim()),
-    LIVEKIT_API_KEY: Boolean(String(LIVEKIT_API_KEY || "").trim()),
-    LIVEKIT_API_SECRET: Boolean(String(LIVEKIT_API_SECRET || "").trim())
-  };
-  const missingVariables = Object.keys(configured).filter((name) => !configured[name]);
-  if (missingVariables.length) {
-    // Diagnostic only: report variable names, never their values.
-    return send(res, 500, {
-      error: "LiveKit environment variables are not configured.",
-      configured,
-      missingVariables
-    });
-  }
+  const missing = ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"].filter(key => !String(process.env[key] || "").trim());
+  if (missing.length) return send(res, 500, { error: "LiveKit environment variables are not configured.", missingVariables: missing });
 
   try {
+    const uid = await verifyFirebaseUid(req);
+    if (!uid) return send(res, 401, { error: "Firebase login required. Please sign in again." });
+
     const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
     const roomName = String(body.roomName || "").trim();
     const role = body.role === "host" ? "host" : "viewer";
-    const displayName = String(body.displayName || (role === "host" ? "Host" : "Viewer")).trim().slice(0, 40);
+    const displayName = String(body.displayName || (role === "host" ? "Creator" : "Viewer")).trim().slice(0, 40) || "User";
+    const ownerName = String(body.ownerName || displayName).trim().slice(0, 40) || "Creator";
+    const profileImage = /^https:\/\//i.test(String(body.profileImage || "")) ? String(body.profileImage).slice(0, 1500) : "";
 
-    if (!/^[a-zA-Z0-9_-]{3,64}$/.test(roomName)) {
-      return send(res, 400, { error: "Room name must be 3-64 characters (letters, numbers, _ or -)." });
-    }
+    if (!/^[a-zA-Z0-9_-]{3,64}$/.test(roomName)) return send(res, 400, { error: "Room name must be 3-64 characters (letters, numbers, _ or -)." });
 
-    const identity = (role === "host" ? "host-" : "viewer-") + require("crypto").randomUUID();
     const service = new RoomServiceClient(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
+    let rooms = await service.listRooms([roomName]);
+    let room = rooms && rooms[0];
 
     if (role === "host") {
-      try {
-        await service.createRoom({ name: roomName, emptyTimeout: 300, maxParticipants: 100 });
-      } catch (error) {
-        // A room may already exist if the host reconnects.
-        const message = String(error && error.message || error).toLowerCase();
-        if (!message.includes("already") && !message.includes("exist")) throw error;
+      if (!room) {
+        const metadata = JSON.stringify({ ownerUid: uid, ownerName, profileImage, startedAt: Date.now() });
+        try {
+          room = await service.createRoom({ name: roomName, metadata, emptyTimeout: 300, maxParticipants: 100 });
+        } catch (error) {
+          rooms = await service.listRooms([roomName]);
+          room = rooms && rooms[0];
+          if (!room) throw error;
+        }
       }
+      const roomMetadata = parseMetadata(room.metadata);
+      if (roomMetadata.ownerUid !== uid) return send(res, 403, { error: "This room belongs to another creator." });
+    } else {
+      if (!room) return send(res, 404, { error: "This live is no longer available." });
+      const roomMetadata = parseMetadata(room.metadata);
+      if (!roomMetadata.ownerUid) return send(res, 403, { error: "This live session is not verified." });
+      const participants = await service.listParticipants(roomName);
+      const activeHost = (participants || []).some(participant => {
+        const metadata = parseMetadata(participant.metadata);
+        return metadata.role === "host" && metadata.uid === roomMetadata.ownerUid;
+      });
+      if (!activeHost) return send(res, 409, { error: "Creator is not live right now." });
     }
 
+    const roomMetadata = parseMetadata(room.metadata);
+    const identity = (role === "host" ? "host-" : "viewer-") + uid.slice(0, 12) + "-" + require("crypto").randomUUID();
     const token = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
-      identity,
-      name: displayName,
-      ttl: "2h",
-      metadata: JSON.stringify({ role })
+      identity, name: displayName, ttl: "2h",
+      metadata: JSON.stringify({ uid, role })
     });
     token.addGrant({
-      roomJoin: true,
-      room: roomName,
-      canPublish: role === "host",
-      canSubscribe: true,
-      canPublishData: role === "host"
+      roomJoin: true, room: roomName,
+      canPublish: role === "host", canSubscribe: true, canPublishData: role === "host"
     });
 
     return send(res, 200, {
       serverUrl: LIVEKIT_URL.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:"),
-      token: await token.toJwt(),
-      roomName,
-      identity,
-      role
+      token: await token.toJwt(), roomName, identity, role,
+      ownerId: roomMetadata.ownerUid, ownerName: roomMetadata.ownerName || ownerName,
+      profileImage: roomMetadata.profileImage || "", startedAt: roomMetadata.startedAt || Date.now()
     });
   } catch (error) {
     console.error("Live token error:", error);
