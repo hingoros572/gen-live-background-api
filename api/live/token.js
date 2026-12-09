@@ -12,8 +12,19 @@ module.exports = async function handler(req, res) {
   if (req.method !== "POST") return send(res, 405, { error: "Use POST." });
 
   const { LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET } = process.env;
-  if (!LIVEKIT_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) {
-    return send(res, 500, { error: "LiveKit environment variables are not configured." });
+  const configured = {
+    LIVEKIT_URL: Boolean(String(LIVEKIT_URL || "").trim()),
+    LIVEKIT_API_KEY: Boolean(String(LIVEKIT_API_KEY || "").trim()),
+    LIVEKIT_API_SECRET: Boolean(String(LIVEKIT_API_SECRET || "").trim())
+  };
+  const missingVariables = Object.keys(configured).filter((name) => !configured[name]);
+  if (missingVariables.length) {
+    // Diagnostic only: report variable names, never their values.
+    return send(res, 500, {
+      error: "LiveKit environment variables are not configured.",
+      configured,
+      missingVariables
+    });
   }
 
   try {
