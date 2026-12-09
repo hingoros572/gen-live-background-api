@@ -21,7 +21,7 @@
   <h1>Gen Live Engine</h1>
   <p>Standalone LiveKit test: one host broadcasts camera/microphone and multiple viewers join the same room. This page is separate from the Gen Video Live app.</p>
   <div class="card">
-    <label>Engine API base URL</label><input id="api" placeholder="https://your-project.vercel.app" />
+    <label>Engine API base URL (automatic)</label><input id="api" readonly />
     <label>Room name (same for host and viewers)</label><input id="room" value="gen-live-test-01" maxlength="64">
     <label>Your display name</label><input id="name" placeholder="Enter your name" maxlength="40">
     <div class="row">
@@ -49,7 +49,7 @@
   let room = null;
   let currentRole = null;
   const status = message => $("status").textContent = "Status: " + message;
-  const apiBase = () => $("api").value.trim().replace(/\/$/, "");
+  $("api").value = window.location.origin;\n  const apiBase = () => window.location.origin;
   function addTrack(track, participant) {
     const element = track.attach();
     if (track.kind === Track.Kind.Video) {
