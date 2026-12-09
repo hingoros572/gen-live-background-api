@@ -84,7 +84,7 @@
       let data;
       try { data = JSON.parse(raw); }
       catch {
-        const preview = raw.replace(/\\s+/g, " ").slice(0, 220);
+        const preview = raw.replace(/\s+/g, " ").slice(0, 220);
         throw new Error("API ne JSON ke bajaye HTML/text bheja (HTTP " + response.status + "): " + preview);
       }
       if (!response.ok) throw new Error(data.error || "Token request failed (HTTP " + response.status + ")");
@@ -129,7 +129,7 @@
       let data;
       try { data = JSON.parse(raw); }
       catch {
-        const preview = raw.replace(/\\s+/g, " ").slice(0, 220);
+        const preview = raw.replace(/\s+/g, " ").slice(0, 220);
         throw new Error("End API ne JSON ke bajaye HTML/text bheja (HTTP " + response.status + "): " + preview);
       }
       if (!response.ok) throw new Error(data.error || "End request failed (HTTP " + response.status + ")");
