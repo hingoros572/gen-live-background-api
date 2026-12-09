@@ -48,6 +48,7 @@
   const $ = id => document.getElementById(id);
   let room = null;
   let currentRole = null;
+  let suppressDisconnectStatus = false;
   const status = message => $("status").textContent = "Status: " + message;
   $("api").value = window.location.origin;
   const apiBase = () => window.location.origin;
@@ -75,6 +76,9 @@
     if (!base) return status("Pehle deployed API URL likhein.");
     const roomName = $("room").value.trim();
     if (!roomName) return status("Room name likhein.");
+    if (role === "host" && (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)) {
+      return status("Is browser mein camera/microphone access available nahi. Test page ko HTTPS par Chrome mein kholein.");
+    }
     status("Access token ban raha hai...");
     try {
       const response = await fetch(base + "/api/live/token", {
@@ -91,13 +95,14 @@
       if (!response.ok) throw new Error(data.error || "Token request failed (HTTP " + response.status + ")");
       room = new Room({adaptiveStream:true,dynacast:true});
       currentRole = role;
+      suppressDisconnectStatus = false;
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => addTrack(track, participant));
       room.on(RoomEvent.TrackUnsubscribed, track => removeTrack(track));
       room.on(RoomEvent.ParticipantDisconnected, participant => status(participant.name + " disconnected."));
       room.on(RoomEvent.Reconnecting, () => status("LiveKit connection lost; reconnecting..."));
       room.on(RoomEvent.Reconnected, () => status("LiveKit reconnected. Waiting for stream..."));
       room.on(RoomEvent.ConnectionStateChanged, state => status("LiveKit connection state: " + state));
-      room.on(RoomEvent.Disconnected, reason => status("Disconnected by LiveKit. Reason: " + (reason || "not provided") + " | Last state: " + (room ? room.state : "unknown")));
+      room.on(RoomEvent.Disconnected, reason => { if (!suppressDisconnectStatus) status("Disconnected by LiveKit. Reason: " + (reason ?? "not provided")); });
       await room.connect(data.serverUrl, data.token);
       if (role === "host") {
         const tracks = await Room.createLocalTracks({audio:true,video:true});
@@ -109,8 +114,14 @@
       $("disconnect").disabled = false;
       status("Connected as " + role + " | Room: " + roomName + " | Participants: " + room.numParticipants);
     } catch (error) {
-      status("Error: " + error.message);
-      if (room) { try { await room.disconnect(); } catch {} room = null; }
+      const detail = (error && error.name ? error.name + ": " : "") + (error && error.message ? error.message : String(error));
+      const failedRoom = room;
+      room = null;
+      currentRole = null;
+      suppressDisconnectStatus = true;
+      if (failedRoom) { try { await failedRoom.disconnect(); } catch {} }
+      $("disconnect").disabled = true;
+      status((role === "host" ? "Host start nahi hua — asli error: " : "Connection fail — asli error: ") + detail);
     }
   }
   async function disconnect() {
