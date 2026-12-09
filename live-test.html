@@ -99,10 +99,17 @@
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => addTrack(track, participant));
       room.on(RoomEvent.TrackUnsubscribed, track => removeTrack(track));
       room.on(RoomEvent.ParticipantDisconnected, participant => status(participant.name + " disconnected."));
-      room.on(RoomEvent.Reconnecting, () => status("LiveKit connection lost; reconnecting..."));
-      room.on(RoomEvent.Reconnected, () => status("LiveKit reconnected. Waiting for stream..."));
-      room.on(RoomEvent.ConnectionStateChanged, state => status("LiveKit connection state: " + state));
-      room.on(RoomEvent.Disconnected, reason => { if (!suppressDisconnectStatus) status("Disconnected by LiveKit. Reason: " + (reason ?? "not provided")); });
+      room.on(RoomEvent.Connected, () => status("LiveKit signal connected. Preparing " + role + "..."));
+      room.on(RoomEvent.Reconnecting, () => status("LiveKit reconnecting. Room state: " + room.state));
+      room.on(RoomEvent.Reconnected, () => status("LiveKit reconnected. Room state: " + room.state));
+      room.on(RoomEvent.ConnectionStateChanged, state => status("Connection state changed: " + state + " | role: " + role));
+      room.on(RoomEvent.MediaDevicesError, error => status("Camera/microphone error: " + (error?.name || "Error") + ": " + (error?.message || String(error))));
+      room.on(RoomEvent.Disconnected, reason => {
+        if (!suppressDisconnectStatus) {
+          const detail = reason === undefined || reason === null ? "not provided" : String(reason);
+          status("LIVEKIT DISCONNECTED | reason=" + detail + " | role=" + role + " | roomState=" + (room?.state || "disconnected") + " | time=" + new Date().toLocaleTimeString());
+        }
+      });
       await room.connect(data.serverUrl, data.token);
       if (role === "host") {
         const tracks = await createLocalTracks({audio:true,video:true});
