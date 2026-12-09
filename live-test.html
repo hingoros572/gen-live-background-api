@@ -94,7 +94,10 @@
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => addTrack(track, participant));
       room.on(RoomEvent.TrackUnsubscribed, track => removeTrack(track));
       room.on(RoomEvent.ParticipantDisconnected, participant => status(participant.name + " disconnected."));
-      room.on(RoomEvent.Disconnected, () => status("Disconnected."));
+      room.on(RoomEvent.Reconnecting, () => status("LiveKit connection lost; reconnecting..."));
+      room.on(RoomEvent.Reconnected, () => status("LiveKit reconnected. Waiting for stream..."));
+      room.on(RoomEvent.ConnectionStateChanged, state => status("LiveKit connection state: " + state));
+      room.on(RoomEvent.Disconnected, reason => status("Disconnected by LiveKit. Reason: " + (reason || "not provided") + " | Last state: " + (room ? room.state : "unknown")));
       await room.connect(data.serverUrl, data.token);
       if (role === "host") {
         const tracks = await Room.createLocalTracks({audio:true,video:true});
