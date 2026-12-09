@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gen Live Engine Test</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#10101a;color:#f5f5fb;font:15px Arial,sans-serif;padding:18px}
+    .wrap{max-width:900px;margin:auto}.card{background:#1c1c2b;border:1px solid #34344b;border-radius:16px;padding:16px;margin:12px 0}
+    h1{font-size:24px;margin:4px 0 8px;color:#ff4fc8}p{color:#c7c7d5;line-height:1.5}
+    label{display:block;margin:12px 0 6px;color:#ddd}input,select,button{width:100%;padding:13px;border-radius:10px;border:1px solid #44445c;background:#11111d;color:white;font-size:15px}
+    button{background:#ff315f;border:0;font-weight:bold;margin-top:12px;cursor:pointer}.secondary{background:#34344b}.danger{background:#9f2340}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+    video{width:100%;background:#050509;border-radius:12px;min-height:160px;object-fit:contain}.tile{background:#11111d;padding:8px;border-radius:12px}
+    #status{white-space:pre-wrap;color:#9ee8c4}.small{font-size:12px;color:#aaa}button:disabled{opacity:.45}
+    @media(max-width:520px){.row{grid-template-columns:1fr}body{padding:12px}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Gen Live Engine</h1>
+  <p>Standalone LiveKit test: one host broadcasts camera/microphone and multiple viewers join the same room. This page is separate from the Gen Video Live app.</p>
+  <div class="card">
+    <label>Engine API base URL</label><input id="api" placeholder="https://your-project.vercel.app" />
+    <label>Room name (same for host and viewers)</label><input id="room" value="gen-live-test-01" maxlength="64">
+    <label>Your display name</label><input id="name" placeholder="Enter your name" maxlength="40">
+    <div class="row">
+      <button id="host">Start as Host</button>
+      <button id="viewer" class="secondary">Join as Viewer</button>
+    </div>
+    <p class="small">Host ko camera aur microphone permission deni hogi. Viewer sirf stream dekhega aur sunega.</p>
+    <div id="status">Status: Not connected</div>
+  </div>
+  <div class="card">
+    <h3>Live Room</h3>
+    <div id="videos" class="videos"></div>
+    <button id="disconnect" class="secondary" disabled>Disconnect</button>
+  </div>
+  <div class="card">
+    <h3>End Live (test admin)</h3>
+    <label>Admin key</label><input id="admin" type="password" placeholder="LIVE_ENGINE_ADMIN_KEY">
+    <button id="end" class="danger">End Room</button>
+    <p class="small">This ends the room for everyone. Keep the admin key private.</p>
+  </div>
+</div>
+<script type="module">
+  import { Room, RoomEvent, Track } from "https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs";
+  const $ = id => document.getElementById(id);
+  let room = null;
+  let currentRole = null;
+  const status = message => $("status").textContent = "Status: " + message;
+  const apiBase = () => $("api").value.trim().replace(/\/$/, "");
+  function addTrack(track, participant) {
+    const element = track.attach();
+    if (track.kind === Track.Kind.Video) {
+      const tile = document.createElement("div"); tile.className = "tile";
+      const title = document.createElement("div"); title.className = "small";
+      title.textContent = participant.name || participant.identity;
+      tile.append(title, element); $("videos").append(tile);
+      element.dataset.sid = track.sid;
+    } else if (track.kind === Track.Kind.Audio) {
+      element.autoplay = true; document.body.append(element);
+    }
+  }
+  function removeTrack(track) {
+    track.detach().forEach(el => {
+      const tile = el.closest(".tile");
+      if (tile) tile.remove(); else el.remove();
+    });
+  }
+  async function connect(role) {
+    if (room) await disconnect();
+    const base = apiBase();
+    if (!base) return status("Pehle deployed API URL likhein.");
+    const roomName = $("room").value.trim();
+    if (!roomName) return status("Room name likhein.");
+    status("Access token ban raha hai...");
+    try {
+      const response = await fetch(base + "/api/live/token", {
+        method: "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({roomName, role, displayName:$("name").value.trim()})
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Token request failed");
+      room = new Room({adaptiveStream:true,dynacast:true});
+      currentRole = role;
+      room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => addTrack(track, participant));
+      room.on(RoomEvent.TrackUnsubscribed, track => removeTrack(track));
+      room.on(RoomEvent.ParticipantDisconnected, participant => status(participant.name + " disconnected."));
+      room.on(RoomEvent.Disconnected, () => status("Disconnected."));
+      await room.connect(data.serverUrl, data.token);
+      if (role === "host") {
+        const tracks = await Room.createLocalTracks({audio:true,video:true});
+        for (const track of tracks) await room.localParticipant.publishTrack(track);
+        for (const publication of room.localParticipant.trackPublications.values()) {
+          if (publication.track) addTrack(publication.track, room.localParticipant);
+        }
+      }
+      $("disconnect").disabled = false;
+      status("Connected as " + role + " | Room: " + roomName + " | Participants: " + room.numParticipants);
+    } catch (error) {
+      status("Error: " + error.message);
+      if (room) { try { await room.disconnect(); } catch {} room = null; }
+    }
+  }
+  async function disconnect() {
+    if (room) await room.disconnect();
+    room = null; currentRole = null; $("videos").innerHTML = "";
+    $("disconnect").disabled = true; status("Disconnected from room.");
+  }
+  $("host").onclick = () => connect("host");
+  $("viewer").onclick = () => connect("viewer");
+  $("disconnect").onclick = disconnect;
+  $("end").onclick = async () => {
+    const base = apiBase(), roomName = $("room").value.trim();
+    if (!base || !$("admin").value) return status("API URL aur admin key zaroori hain.");
+    try {
+      const response = await fetch(base + "/api/live/end", {
+        method:"POST", headers:{"Content-Type":"application/json","X-Live-Admin-Key":$("admin").value},
+        body:JSON.stringify({roomName})
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "End request failed");
+      await disconnect(); status("Live room ended: " + roomName);
+    } catch (error) { status("Error: " + error.message); }
+  };
+</script>
+</body>
+</html>
