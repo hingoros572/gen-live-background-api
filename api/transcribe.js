@@ -103,6 +103,15 @@ module.exports = async function handler(req, res) {
     if (!bytes.length || bytes.length > MAX_VIDEO_BYTES) return sendJson(res, 413, { error: "Video file empty hai ya 90 MB se bari hai." });
 
     const file = await uploadGeminiFile(apiKey, bytes, mimeType);
+    let activeFile = file;
+    for (let attempt = 0; attempt < 15 && activeFile.state === "PROCESSING"; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      const statusResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/" + file.name + "?key=" + encodeURIComponent(apiKey));
+      const statusData = await statusResponse.json();
+      if (!statusResponse.ok) throw new Error(statusData?.error?.message || "Gemini video processing status nahi mil saka.");
+      activeFile = statusData;
+    }
+    if (activeFile.state && activeFile.state !== "ACTIVE") throw new Error("Gemini video abhi process nahi kar saka. Thori dair baad dobara koshish karein.");
     const prompt = "Transcribe the spoken audio in this video verbatim. Do not invent words. Detect the spoken language automatically and preserve the original language and script. Return JSON only: {\"segments\":[{\"start\":0.0,\"end\":2.1,\"text\":\"spoken words\"}]}. Use accurate start/end timestamps in seconds relative to the beginning of the video. Make readable short subtitle chunks, usually 2 to 8 words, keep all speech in order, omit music-only sections, and return an empty segments array if there is no intelligible speech." +
       (Number.isFinite(Number(body.startSeconds)) && Number(body.startSeconds) > 0 ? " Only include speech at or after " + Number(body.startSeconds) + " seconds." : "") +
       (Number.isFinite(Number(body.endSeconds)) && Number(body.endSeconds) > 0 ? " Stop at " + Number(body.endSeconds) + " seconds." : "");
