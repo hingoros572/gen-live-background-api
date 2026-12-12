@@ -1,5 +1,5 @@
 const MAX_VIDEO_BYTES = 90 * 1024 * 1024;
-const MODEL = "gemini-2.5-flash";
+const MODEL = "gemini-3.5-flash-lite";
 
 function sendJson(res, status, body) {
   res.status(status).setHeader("Content-Type", "application/json");
