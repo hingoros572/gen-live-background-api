@@ -1,0 +1,126 @@
+const MAX_VIDEO_BYTES = 90 * 1024 * 1024;
+const MODEL = "gemini-2.5-flash";
+
+function sendJson(res, status, body) {
+  res.status(status).setHeader("Content-Type", "application/json");
+  res.send(JSON.stringify(body));
+}
+
+function parseJsonText(value) {
+  const cleaned = String(value || "").replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  const first = cleaned.indexOf("{");
+  const last = cleaned.lastIndexOf("}");
+  if (first < 0 || last <= first) throw new Error("AI response JSON format mein nahi aaya.");
+  return JSON.parse(cleaned.slice(first, last + 1));
+}
+
+async function callGemini(apiKey, parts) {
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts }],
+      generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
+    })
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result?.error?.message || "Gemini AI request fail ho gayi.");
+  const text = result?.candidates?.[0]?.content?.parts?.map(x => x.text || "").join("\n") || "";
+  return parseJsonText(text);
+}
+
+async function uploadGeminiFile(apiKey, bytes, mimeType) {
+  const start = await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files?key=" + encodeURIComponent(apiKey), {
+    method: "POST",
+    headers: {
+      "X-Goog-Upload-Protocol": "resumable",
+      "X-Goog-Upload-Command": "start",
+      "X-Goog-Upload-Header-Content-Length": String(bytes.length),
+      "X-Goog-Upload-Header-Content-Type": mimeType,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ file: { display_name: "gen-video-live-captions-" + Date.now() } })
+  });
+  if (!start.ok) throw new Error("Gemini file upload start nahi hui: " + (await start.text()).slice(0, 500));
+  const uploadUrl = start.headers.get("x-goog-upload-url");
+  if (!uploadUrl) throw new Error("Gemini upload URL nahi mili.");
+  const uploaded = await fetch(uploadUrl, {
+    method: "POST",
+    headers: {
+      "X-Goog-Upload-Offset": "0",
+      "X-Goog-Upload-Command": "upload, finalize",
+      "Content-Type": mimeType
+    },
+    body: bytes
+  });
+  const fileResult = await uploaded.json();
+  if (!uploaded.ok || !fileResult?.file?.name) throw new Error(fileResult?.error?.message || "Gemini video upload fail ho gayi.");
+  return fileResult.file;
+}
+
+module.exports = async function handler(req, res) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  if (req.method === "OPTIONS") return res.status(204).end();
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return sendJson(res, 405, { error: "Method not allowed" });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return sendJson(res, 503, { error: "Vercel environment variable GEMINI_API_KEY set nahi hai." });
+
+  const body = req.body || {};
+  const action = body.action === "translate" ? "translate" : "transcribe";
+
+  try {
+    if (action === "translate") {
+      const language = String(body.language || "").trim().slice(0, 40);
+      const segments = Array.isArray(body.segments) ? body.segments.slice(0, 150) : [];
+      if (!language || !segments.length) return sendJson(res, 400, { error: "Language aur subtitle segments zaroori hain." });
+      const safeSegments = segments.map((x, i) => ({ id: String(x.id ?? i), text: String(x.text || "").slice(0, 500) }));
+      const translated = await callGemini(apiKey, [{
+        text: "Translate each subtitle text into " + language + ". Preserve every id and return only JSON in this exact shape: {\"segments\":[{\"id\":\"same id\",\"text\":\"translated subtitle\"}]}. Do not merge or omit segments. Input: " + JSON.stringify(safeSegments)
+      }]);
+      return sendJson(res, 200, { segments: Array.isArray(translated.segments) ? translated.segments : [] });
+    }
+
+    const mediaUrl = typeof body.url === "string" ? body.url.trim() : "";
+    if (!mediaUrl) return sendJson(res, 400, { error: "Cloudinary video URL dena zaroori hai." });
+    let parsed;
+    try { parsed = new URL(mediaUrl); } catch { return sendJson(res, 400, { error: "Video URL valid nahi." }); }
+    if (parsed.protocol !== "https:" || parsed.hostname !== "res.cloudinary.com" || !parsed.pathname.includes("/video/upload/")) {
+      return sendJson(res, 400, { error: "Sirf public Cloudinary video URL allowed hai." });
+    }
+
+    const videoResponse = await fetch(mediaUrl);
+    if (!videoResponse.ok) return sendJson(res, 502, { error: "Cloudinary se video download nahi hui." });
+    const mimeType = (videoResponse.headers.get("content-type") || "video/mp4").split(";")[0];
+    const declaredLength = Number(videoResponse.headers.get("content-length") || 0);
+    if (declaredLength > MAX_VIDEO_BYTES) return sendJson(res, 413, { error: "AI captions ke liye video 90 MB se chhoti honi chahiye." });
+    const bytes = Buffer.from(await videoResponse.arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_VIDEO_BYTES) return sendJson(res, 413, { error: "Video file empty hai ya 90 MB se bari hai." });
+
+    const file = await uploadGeminiFile(apiKey, bytes, mimeType);
+    const prompt = "Transcribe the spoken audio in this video verbatim. Do not invent words. Detect the spoken language automatically and preserve the original language and script. Return JSON only: {\"segments\":[{\"start\":0.0,\"end\":2.1,\"text\":\"spoken words\"}]}. Use accurate start/end timestamps in seconds relative to the beginning of the video. Make readable short subtitle chunks, usually 2 to 8 words, keep all speech in order, omit music-only sections, and return an empty segments array if there is no intelligible speech." +
+      (Number.isFinite(Number(body.startSeconds)) && Number(body.startSeconds) > 0 ? " Only include speech at or after " + Number(body.startSeconds) + " seconds." : "") +
+      (Number.isFinite(Number(body.endSeconds)) && Number(body.endSeconds) > 0 ? " Stop at " + Number(body.endSeconds) + " seconds." : "");
+    let transcript;
+    try {
+      transcript = await callGemini(apiKey, [{ fileData: { mimeType: file.mimeType || mimeType, fileUri: file.uri } }, { text: prompt }]);
+    } finally {
+      if (file.name) fetch("https://generativelanguage.googleapis.com/v1beta/" + file.name + "?key=" + encodeURIComponent(apiKey), { method: "DELETE" }).catch(() => {});
+    }
+
+    const segments = (Array.isArray(transcript.segments) ? transcript.segments : [])
+      .map(x => ({ start: Math.max(0, Number(x.start) || 0), end: Math.max(0, Number(x.end) || 0), text: String(x.text || "").trim() }))
+      .filter(x => x.text && x.end > x.start)
+      .slice(0, 500);
+    return sendJson(res, 200, { segments, detectedLanguage: transcript.detectedLanguage || null });
+  } catch (error) {
+    return sendJson(res, 502, { error: error?.message || "AI captions process nahi ho sake." });
+  }
+};
+
+module.exports.config = { api: { bodyParser: { sizeLimit: "1mb" } }, maxDuration: 60 };
