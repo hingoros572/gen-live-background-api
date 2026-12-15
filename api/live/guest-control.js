@@ -10,7 +10,7 @@ function parseMetadata(value) {
 }
 async function verifyFirebaseUid(req) {
   const header = req.headers.authorization || req.headers.Authorization || "";
-  const match = String(header).match(/^Bearer\\s+(.+)$/i);
+  const match = String(header).match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
   const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(FIREBASE_WEB_API_KEY), {
     method: "POST",
