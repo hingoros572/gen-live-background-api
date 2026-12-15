@@ -82,7 +82,7 @@ module.exports = async function handler(req, res) {
     });
     token.addGrant({
       roomJoin: true, room: roomName,
-      canPublish: role === "host", canSubscribe: true, canPublishData: role === "host"
+      canPublish: role === "host", canSubscribe: true, canPublishData: true
     });
 
     return send(res, 200, {
