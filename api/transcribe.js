@@ -112,7 +112,7 @@ module.exports = async function handler(req, res) {
       activeFile = statusData;
     }
     if (activeFile.state && activeFile.state !== "ACTIVE") throw new Error("Gemini video abhi process nahi kar saka. Thori dair baad dobara koshish karein.");
-    const prompt = "Transcribe the spoken audio in this video verbatim. Do not invent words. Detect the spoken language automatically and preserve the original language and script. Return JSON only: {\"segments\":[{\"start\":0.0,\"end\":2.1,\"text\":\"spoken words\"}]}. Use accurate start/end timestamps in seconds relative to the beginning of the video. Make readable short subtitle chunks, usually 2 to 8 words, keep all speech in order, omit music-only sections, and return an empty segments array if there is no intelligible speech." +
+    const prompt = "Transcribe the spoken audio in this media verbatim. Do not invent words. Detect the spoken language automatically and preserve the original language and script. Return JSON only: {\"segments\":[{\"start\":0.0,\"end\":2.1,\"text\":\"spoken words\"}]}. Use accurate start/end timestamps in seconds relative to the beginning of the video. Make readable short subtitle chunks, usually 2 to 8 words, keep all speech in order, omit music-only sections, and return an empty segments array if there is no intelligible speech." +
       (Number.isFinite(Number(body.startSeconds)) && Number(body.startSeconds) > 0 ? " Only include speech at or after " + Number(body.startSeconds) + " seconds." : "") +
       (Number.isFinite(Number(body.endSeconds)) && Number(body.endSeconds) > 0 ? " Stop at " + Number(body.endSeconds) + " seconds." : "");
     let transcript;
