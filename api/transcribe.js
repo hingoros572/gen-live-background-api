@@ -63,6 +63,17 @@ module.exports = async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   if (req.method === "OPTIONS") return res.status(204).end();
+
+  // Safe deployment diagnostic: exposes configuration status only, never the API key.
+  if (req.method === "GET") {
+    return sendJson(res, 200, {
+      ok: true,
+      service: "Gen Video Live AI Subtitles",
+      model: MODEL,
+      geminiApiKeyConfigured: !!process.env.GEMINI_API_KEY
+    });
+  }
+
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return sendJson(res, 405, { error: "Method not allowed" });
