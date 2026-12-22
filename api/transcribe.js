@@ -85,8 +85,10 @@ module.exports = async function handler(req, res) {
   const body = req.body || {};
   const action = body.action === "translate" ? "translate" : "transcribe";
 
+  let stage = action === "translate" ? "translate" : "validate";
   try {
     if (action === "translate") {
+      stage = "gemini_translate";
       const language = String(body.language || "").trim().slice(0, 40);
       const segments = Array.isArray(body.segments) ? body.segments.slice(0, 150) : [];
       if (!language || !segments.length) return sendJson(res, 400, { error: "Language aur subtitle segments zaroori hain." });
@@ -105,6 +107,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 400, { error: "Sirf public Cloudinary video URL allowed hai." });
     }
 
+    stage = "cloudinary_download";
     const videoResponse = await fetch(mediaUrl);
     if (!videoResponse.ok) return sendJson(res, 502, { error: "Cloudinary se video download nahi hui." });
     const mimeType = (videoResponse.headers.get("content-type") || "video/mp4").split(";")[0];
@@ -113,7 +116,9 @@ module.exports = async function handler(req, res) {
     const bytes = Buffer.from(await videoResponse.arrayBuffer());
     if (!bytes.length || bytes.length > MAX_VIDEO_BYTES) return sendJson(res, 413, { error: "Video file empty hai ya 90 MB se bari hai." });
 
+    stage = "gemini_file_upload";
     const file = await uploadGeminiFile(apiKey, bytes, mimeType);
+    stage = "gemini_file_processing";
     let activeFile = file;
     for (let attempt = 0; attempt < 15 && activeFile.state === "PROCESSING"; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 1000));
@@ -126,6 +131,7 @@ module.exports = async function handler(req, res) {
     const prompt = "Transcribe the spoken audio in this media verbatim. Do not invent words. Detect the spoken language automatically and preserve the original language and script. Return JSON only: {\"segments\":[{\"start\":0.0,\"end\":2.1,\"text\":\"spoken words\"}]}. Use accurate start/end timestamps in seconds relative to the beginning of the video. Make readable short subtitle chunks, usually 2 to 8 words, keep all speech in order, omit music-only sections, and return an empty segments array if there is no intelligible speech." +
       (Number.isFinite(Number(body.startSeconds)) && Number(body.startSeconds) > 0 ? " Only include speech at or after " + Number(body.startSeconds) + " seconds." : "") +
       (Number.isFinite(Number(body.endSeconds)) && Number(body.endSeconds) > 0 ? " Stop at " + Number(body.endSeconds) + " seconds." : "");
+    stage = "gemini_transcription";
     let transcript;
     try {
       transcript = await callGemini(apiKey, [{ fileData: { mimeType: file.mimeType || mimeType, fileUri: file.uri } }, { text: prompt }]);
@@ -139,7 +145,7 @@ module.exports = async function handler(req, res) {
       .slice(0, 500);
     return sendJson(res, 200, { segments, detectedLanguage: transcript.detectedLanguage || null });
   } catch (error) {
-    return sendJson(res, 502, { error: error?.message || "AI captions process nahi ho sake." });
+    return sendJson(res, 502, { error: error?.message || "AI captions process nahi ho sake.", stage });
   }
 };
 
