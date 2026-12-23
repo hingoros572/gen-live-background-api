@@ -83,10 +83,23 @@ module.exports = async function handler(req, res) {
   if (!apiKey) return sendJson(res, 503, { error: "Vercel environment variable GEMINI_API_KEY set nahi hai." });
 
   const body = req.body || {};
-  const action = body.action === "translate" ? "translate" : "transcribe";
+  const action = ["translate", "translate-description"].includes(body.action) ? body.action : "transcribe";
 
   let stage = action === "translate" ? "translate" : "validate";
   try {
+    if (action === "translate-description") {
+      stage = "gemini_translate_description";
+      const language = String(body.language || "").trim().slice(0, 40);
+      const description = String(body.description || "").trim().slice(0, 12000);
+      if (!language || !description) return sendJson(res, 400, { error: "Language aur description zaroori hain." });
+      const translated = await callGemini(apiKey, [{
+        text: "Translate this complete video description into " + language + ". Preserve all factual details, scene sequence, and paragraph structure. Do not summarize, add facts, or omit information. Return JSON only in this exact shape: {\"description\":\"full translated description\"}. Source: " + JSON.stringify(description)
+      }]);
+      const translatedDescription = String(translated.description || "").trim();
+      if (!translatedDescription) throw new Error("Description translation empty aayi.");
+      return sendJson(res, 200, { description: translatedDescription });
+    }
+
     if (action === "translate") {
       stage = "gemini_translate";
       const language = String(body.language || "").trim().slice(0, 40);
