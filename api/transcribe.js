@@ -115,10 +115,24 @@ module.exports = async function handler(req, res) {
   if (!apiKey) return sendJson(res, 503, { error: "Vercel environment variable GEMINI_API_KEY set nahi hai." });
 
   const body = req.body || {};
-  const action = ["translate", "translate-description"].includes(body.action) ? body.action : "transcribe";
+  const action = ["translate", "translate-description", "generate-description"].includes(body.action) ? body.action : "transcribe";
 
   let stage = action === "translate" ? "translate" : "validate";
   try {
+    if (action === "generate-description") {
+      stage = "gemini_generate_description";
+      const idea = String(body.idea || "").trim().slice(0, 3000);
+      if (!idea) return sendJson(res, 400, { error: "Video ka idea likhna zaroori hai." });
+      const generated = await callGemini(apiKey, [{
+        text: "You write engaging social-video titles and descriptions. Based only on the creator idea below, generate: (1) a concise catchy title, maximum 80 characters; (2) a natural, engaging, complete video description in the SAME language and script as the creator idea, about 2-4 sentences; (3) 3-6 relevant hashtags. Do not invent specific events, people, places, claims, or details not present in the idea. Avoid clickbait and do not include quotation marks around the title or description. Return JSON only in this exact shape: {\\"title\\":\\"...\\",\\"description\\":\\"...\\",\\"hashtags\\":[\\"#tag1\\",\\"#tag2\\"]}. Creator idea: " + JSON.stringify(idea)
+      }]);
+      const title = String(generated.title || "").trim().slice(0, 100);
+      const description = String(generated.description || "").trim().slice(0, 4000);
+      const hashtags = Array.isArray(generated.hashtags) ? generated.hashtags.map(x => String(x || "").trim()).filter(x => /^#[\\p{L}\\p{N}_]+$/u.test(x)).slice(0, 8) : [];
+      if (!title || !description) throw new Error("AI ne title ya description complete nahi banayi.");
+      return sendJson(res, 200, { title, description, hashtags });
+    }
+
     if (action === "translate-description") {
       stage = "gemini_translate_description";
       const language = String(body.language || "").trim().slice(0, 40);
