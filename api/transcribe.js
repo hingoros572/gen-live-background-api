@@ -1,5 +1,6 @@
 const MAX_VIDEO_BYTES = 90 * 1024 * 1024;
 const MODEL = "gemini-3.5-flash-lite";
+const FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash"];
 
 function sendJson(res, status, body) {
   res.status(status).setHeader("Content-Type", "application/json");
@@ -14,19 +15,50 @@ function parseJsonText(value) {
   return JSON.parse(cleaned.slice(first, last + 1));
 }
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 async function callGemini(apiKey, parts) {
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts }],
-      generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
-    })
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result?.error?.message || "Gemini AI request fail ho gayi.");
-  const text = result?.candidates?.[0]?.content?.parts?.map(x => x.text || "").join("\n") || "";
-  return parseJsonText(text);
+  const models = [MODEL, ...FALLBACK_MODELS];
+  let lastError = null;
+  for (const model of models) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let response;
+      let result = {};
+      try {
+        response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(apiKey), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
+          })
+        });
+        result = await response.json().catch(() => ({}));
+      } catch (networkError) {
+        lastError = networkError;
+        if (attempt < 2) {
+          await sleep(1200 * (attempt + 1));
+          continue;
+        }
+        break;
+      }
+      if (response.ok) {
+        const text = result?.candidates?.[0]?.content?.parts?.map(x => x.text || "").join("\n") || "";
+        return parseJsonText(text);
+      }
+      const message = result?.error?.message || "Gemini AI request fail ho gayi.";
+      lastError = new Error(message);
+      lastError.status = response.status;
+      const temporary = [429, 500, 502, 503, 504].includes(response.status);
+      if (!temporary) throw lastError;
+      if (attempt < 2) {
+        const retryAfter = Number(response.headers.get("retry-after") || 0);
+        const waitMs = retryAfter > 0 ? Math.min(8000, retryAfter * 1000) : 1200 * Math.pow(2, attempt);
+        await sleep(waitMs);
+      }
+    }
+  }
+  throw new Error("AI subtitle service abhi busy hai. Automatic retry aur backup models bhi try kiye gaye, lekin service ne response nahi diya. Thori dair baad dobara koshish karein. " + (lastError?.message || ""));
 }
 
 async function uploadGeminiFile(apiKey, bytes, mimeType) {
