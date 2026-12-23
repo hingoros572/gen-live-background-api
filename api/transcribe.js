@@ -124,7 +124,7 @@ module.exports = async function handler(req, res) {
       const idea = String(body.idea || "").trim().slice(0, 3000);
       if (!idea) return sendJson(res, 400, { error: "Video ka idea likhna zaroori hai." });
       const generated = await callGemini(apiKey, [{
-        text: "You write engaging social-video titles and descriptions. Based only on the creator idea below, generate: (1) a concise catchy title, maximum 80 characters; (2) a natural, engaging, complete video description in the SAME language and script as the creator idea, about 2-4 sentences; (3) 3-6 relevant hashtags. Do not invent specific events, people, places, claims, or details not present in the idea. Avoid clickbait and do not include quotation marks around the title or description. Return JSON only in this exact shape: {\\"title\\":\\"...\\",\\"description\\":\\"...\\",\\"hashtags\\":[\\"#tag1\\",\\"#tag2\\"]}. Creator idea: " + JSON.stringify(idea)
+        text: "You write engaging social-video titles and descriptions. Based only on the creator idea below, generate a concise catchy title (maximum 80 characters), a natural and engaging complete description in the SAME language and script as the idea (about 2-4 sentences), and 3-6 relevant hashtags. Do not invent events, people, places, claims, or details. Avoid clickbait. Return a JSON object with keys title, description, and hashtags (an array of hashtag strings). Creator idea: " + JSON.stringify(idea)
       }]);
       const title = String(generated.title || "").trim().slice(0, 100);
       const description = String(generated.description || "").trim().slice(0, 4000);
