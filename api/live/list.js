@@ -39,7 +39,8 @@ module.exports = async function handler(req, res) {
         ownerName: metadata.ownerName || "Creator",
         profileImage: metadata.profileImage || "",
         startedAt: metadata.startedAt || 0,
-        viewerCount: (participants || []).length
+        viewerCount: (participants || []).length,
+        broadcastType: metadata.broadcastType || "camera-live"
       });
     }
     sessions.sort((a, b) => b.startedAt - a.startedAt);
