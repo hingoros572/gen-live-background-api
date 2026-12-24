@@ -17,7 +17,7 @@ function parseJsonText(value) {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function callGemini(apiKey, parts) {
+async function callGemini(apiKey, parts, temperature = 0.1) {
   const models = [MODEL, ...FALLBACK_MODELS];
   let lastError = null;
   for (const model of models) {
@@ -30,7 +30,7 @@ async function callGemini(apiKey, parts) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ role: "user", parts }],
-            generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
+            generationConfig: { temperature, responseMimeType: "application/json" }
           })
         });
         result = await response.json().catch(() => ({}));
@@ -121,11 +121,12 @@ module.exports = async function handler(req, res) {
   try {
     if (action === "generate-description") {
       stage = "gemini_generate_description";
+      const titleSeed = String(body.title || "").trim().slice(0, 200);
       const idea = String(body.idea || "").trim().slice(0, 3000);
-      if (!idea) return sendJson(res, 400, { error: "Video ka idea likhna zaroori hai." });
+      if (!titleSeed && !idea) return sendJson(res, 400, { error: "Video ka title ya idea likhna zaroori hai." });
       const generated = await callGemini(apiKey, [{
-        text: "You write engaging social-video titles and descriptions. Based only on the creator idea below, generate a concise catchy title (maximum 80 characters), a natural and engaging complete description in the SAME language and script as the idea (about 2-4 sentences), and 3-6 relevant hashtags. Do not invent events, people, places, claims, or details. Avoid clickbait. Return a JSON object with keys title, description, and hashtags (an array of hashtag strings). Creator idea: " + JSON.stringify(idea)
-      }]);
+        text: "You are a creative social-video title and description writer. The creator's TITLE/TOPIC is the primary subject and MUST guide the result; never ignore it. The optional DESCRIPTION/CONTEXT is secondary and may add detail, but must not replace or override the title topic. Create a fresh, specific title (maximum 80 characters), a natural engaging description of 2-4 sentences, and 3-6 relevant hashtags. Use the same language and script as the creator's title; if no title was supplied, use the idea's language. Make the output clearly about the supplied title/topic, not a generic video announcement. Do not invent events, people, places, claims, or details. Avoid clickbait. Return JSON with keys title, description, and hashtags (array of hashtag strings). CREATOR TITLE/TOPIC: " + JSON.stringify(titleSeed) + ". CREATOR DESCRIPTION/CONTEXT: " + JSON.stringify(idea)
+      }], 0.75);
       const title = String(generated.title || "").trim().slice(0, 100);
       const description = String(generated.description || "").trim().slice(0, 4000);
       const hashtags = Array.isArray(generated.hashtags) ? generated.hashtags.map(x => String(x || "").trim()).filter(x => /^#[\\p{L}\\p{N}_]+$/u.test(x)).slice(0, 8) : [];
