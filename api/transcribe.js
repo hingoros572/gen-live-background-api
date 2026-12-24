@@ -94,6 +94,7 @@ module.exports = async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
   if (req.method === "OPTIONS") return res.status(204).end();
 
   // Safe deployment diagnostic: exposes configuration status only, never the API key.
@@ -124,9 +125,10 @@ module.exports = async function handler(req, res) {
       const titleSeed = String(body.title || "").trim().slice(0, 200);
       const idea = String(body.idea || "").trim().slice(0, 3000);
       if (!titleSeed && !idea) return sendJson(res, 400, { error: "Video ka title ya idea likhna zaroori hai." });
+      const topic = titleSeed || idea;
       const generated = await callGemini(apiKey, [{
-        text: "You are a creative social-video title and description writer. The creator's TITLE/TOPIC is the primary subject and MUST guide the result; never ignore it. The optional DESCRIPTION/CONTEXT is secondary and may add detail, but must not replace or override the title topic. Create a fresh, specific title (maximum 80 characters), a natural engaging description of 2-4 sentences, and 3-6 relevant hashtags. Use the same language and script as the creator's title; if no title was supplied, use the idea's language. Make the output clearly about the supplied title/topic, not a generic video announcement. Do not invent events, people, places, claims, or details. Avoid clickbait. Return JSON with keys title, description, and hashtags (array of hashtag strings). CREATOR TITLE/TOPIC: " + JSON.stringify(titleSeed) + ". CREATOR DESCRIPTION/CONTEXT: " + JSON.stringify(idea)
-      }], 0.75);
+        text: "You generate social-video post copy. The creator supplied this exact topic/title: " + JSON.stringify(topic) + ". This exact topic is the ONLY subject. Do not write generic phrases such as 'check out my latest video'. The description MUST clearly explain this exact topic and MUST include the exact topic phrase at least once. Create a specific engaging description of 2-4 sentences and 3-6 relevant hashtags. Return a suggested title that is a concise version of the same topic (maximum 80 characters). Use the same language and script as the topic. Never switch to another subject, never reuse a generic stock answer, and do not invent facts, people, places, events, or claims. Return JSON with keys title, description, and hashtags (array of hashtag strings)."
+      }], 0.9);
       const title = String(generated.title || "").trim().slice(0, 100);
       const description = String(generated.description || "").trim().slice(0, 4000);
       const hashtags = Array.isArray(generated.hashtags) ? generated.hashtags.map(x => String(x || "").trim()).filter(x => /^#[\\p{L}\\p{N}_]+$/u.test(x)).slice(0, 8) : [];
