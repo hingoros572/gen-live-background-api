@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/admin/support",
+      "destination": "/api/support?mode=admin"
+    },
+    {
+      "source": "/api/support/my",
+      "destination": "/api/support?mode=my"
+    }
+  ]
+}
