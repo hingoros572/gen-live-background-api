@@ -11,10 +11,10 @@ module.exports=async function(req,res){
       const match=Object.entries(users||{}).find(([uid,u])=>String(u?.username||"").toLowerCase()===requested.toLowerCase());
       if(!match) return json(res,404,{error:"Public profile not found"});
       const [uid,profile]=match;
-      const safeUrl=value=>typeof value==="string"&&/^https:\\/\\//i.test(value)?value:"";
+      const safeUrl=value=>typeof value==="string"&&/^https:\/\//i.test(value)?value:"";
       const posts=await db("/posts");
       const videos=Object.entries(posts||{}).map(([id,p])=>({... (p||{}),id}))
-        .filter(p=>p.ownerId===uid&&String(p.privacy||"").toLowerCase()==="public"&&typeof p.videoUrl==="string"&&/^https:\\/\\//i.test(p.videoUrl))
+        .filter(p=>p.ownerId===uid&&String(p.privacy||"").toLowerCase()==="public"&&typeof p.videoUrl==="string"&&/^https:\/\//i.test(p.videoUrl))
         .sort((a,b)=>(Number(b.createdAt)||0)-(Number(a.createdAt)||0)).slice(0,50)
         .map(p=>({id:p.id,caption:String(p.caption||"").slice(0,2000),videoUrl:p.videoUrl,coverUrl:safeUrl(p.coverUrl),createdAt:Number(p.createdAt)||0}));
       res.setHeader("Cache-Control","public, s-maxage=30, stale-while-revalidate=60");
