@@ -36,6 +36,9 @@ module.exports = async function handler(req, res) {
     const displayName = String(body.displayName || (role === "host" ? "Creator" : "Viewer")).trim().slice(0, 40) || "User";
     const ownerName = String(body.ownerName || displayName).trim().slice(0, 40) || "Creator";
     const profileImage = /^https:\/\//i.test(String(body.profileImage || "")) ? String(body.profileImage).slice(0, 1500) : "";
+    const giftingLevel = Math.max(1, Math.min(999, Number(body.giftingLevel || body.giftLevel || body.receiverLevel || 1) || 1));
+    const giftScore = Math.max(0, Number(body.giftScore || body.giftingScore || body.receiverScore || 0) || 0);
+    const nextGiftLevelScore = Math.max(1, Number(body.nextGiftLevelScore || 100) || 100);
     if (!/^[a-zA-Z0-9_-]{3,64}$/.test(roomName)) return send(res, 400, { error: "Room name must be 3-64 characters (letters, numbers, _ or -)." });
 
     const service = new RoomServiceClient(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
@@ -43,7 +46,7 @@ module.exports = async function handler(req, res) {
     let room = rooms && rooms[0];
     if (role === "host") {
       if (!room) {
-        const metadata = JSON.stringify({ ownerUid: uid, ownerName, profileImage, startedAt: Date.now(), broadcastType });
+        const metadata = JSON.stringify({ ownerUid: uid, ownerName, profileImage, giftingLevel, giftScore, nextGiftLevelScore, startedAt: Date.now(), broadcastType });
         try {
           room = await service.createRoom({ name: roomName, metadata, emptyTimeout: 300, maxParticipants: broadcastType === "multi-broadcast" ? 12 : 100 });
         } catch (error) {
@@ -70,15 +73,16 @@ module.exports = async function handler(req, res) {
     const identity = (role === "host" ? "host-" : "viewer-") + uid.slice(0, 12) + "-" + require("crypto").randomUUID();
     const token = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
       identity, name: displayName, ttl: "2h",
-      metadata: JSON.stringify({ uid, role })
+      metadata: JSON.stringify({ uid, role, displayName, profileImage, ...(role === "host" ? { giftingLevel, giftScore, nextGiftLevelScore } : {}) })
     });
     token.addGrant({ roomJoin: true, room: roomName, canPublish: role === "host", canSubscribe: true, canPublishData: true });
     return send(res, 200, {
       serverUrl: LIVEKIT_URL.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:"),
       token: await token.toJwt(), roomName, identity, role,
       ownerId: roomMetadata.ownerUid, ownerName: roomMetadata.ownerName || ownerName,
-      profileImage: roomMetadata.profileImage || "", startedAt: roomMetadata.startedAt || Date.now(),
-      broadcastType: roomMetadata.broadcastType || "camera-live"
+      profileImage: roomMetadata.profileImage || "", giftingLevel: roomMetadata.giftingLevel || 1,
+      giftScore: roomMetadata.giftScore || 0, nextGiftLevelScore: roomMetadata.nextGiftLevelScore || 100,
+      startedAt: roomMetadata.startedAt || Date.now(), broadcastType: roomMetadata.broadcastType || "camera-live"
     });
   } catch (error) {
     console.error("Live token error:", error);
