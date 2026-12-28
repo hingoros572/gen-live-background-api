@@ -29,7 +29,15 @@ module.exports = async function handler(req, res) {
     for (const room of (rooms || []).slice(0, 100)) {
       const metadata = parseMetadata(room.metadata);
       if (!metadata.ownerUid) continue;
-      const participants = await service.listParticipants(room.name);
+      let participants = [];
+      try {
+        participants = await service.listParticipants(room.name);
+      } catch (roomError) {
+        // A room can disappear between listRooms() and listParticipants().
+        // Skip that stale room instead of failing the entire LIVE directory.
+        console.warn("Skipping unavailable LIVE room:", room.name, roomError?.message || roomError);
+        continue;
+      }
       const hostActive = (participants || []).some(participant => {
         const participantMetadata = parseMetadata(participant.metadata);
         return participantMetadata.role === "host" && participantMetadata.uid === metadata.ownerUid;
