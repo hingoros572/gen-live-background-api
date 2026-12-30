@@ -137,18 +137,20 @@ module.exports = async function handleCreatorDna(req, res, user, body = {}) {
       const post = await db("/posts/" + postId);
       if (!post || String(post.ownerId || post.userId || "") !== user.uid) return json(res, 403, { error: "Published post ownership could not be verified." });
       await ensureRecord(user.uid);
-      const claim = await dbTransaction("/creatorDnaPublishedPosts/" + user.uid + "/" + postId, current => current || { postId, createdAt: Date.now() });
-      if (!claim.committed) {
-        const current = await db("/creatorDNA/" + user.uid);
-        return json(res, 200, { ok: true, duplicate: true, totalPublishedVideos: Number(current?.evolution?.totalPublishedVideos) || 0 });
-      }
       const updated = await dbTransaction("/creatorDNA/" + user.uid, current => {
         if (!current) return;
         current.evolution = current.evolution || {};
+        current.processedPublishedPosts = current.processedPublishedPosts || {};
+        if (current.processedPublishedPosts[postId]) return;
+        current.processedPublishedPosts[postId] = true;
         current.evolution.totalPublishedVideos = Math.max(0, Number(current.evolution.totalPublishedVideos) || 0) + 1;
         current.updatedAt = Date.now();
         return current;
       });
+      if (!updated.committed) {
+        const current = await db("/creatorDNA/" + user.uid);
+        return json(res, 200, { ok: true, duplicate: true, totalPublishedVideos: Number(current?.evolution?.totalPublishedVideos) || 0 });
+      }
       const count = Number(updated.value?.evolution?.totalPublishedVideos) || 0;
       let achievementAwarded = false;
       if (count === 1) achievementAwarded = await award(user.uid, "first_publish", "publish:" + postId);
