@@ -22,5 +22,5 @@ jobs:
           node-version: "20"
       - name: Check Creator DNA API syntax
         run: |
-          node --check api/creator-dna.js
+          node --check api/_lib/creator-dna.js
           node --check api/_lib/firebase.js
