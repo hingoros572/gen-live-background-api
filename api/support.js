@@ -1,4 +1,5 @@
 const {db,verifyUser,json,cors}=require("./_lib/firebase");
+const handleCreatorDna=require("./_lib/creator-dna");
 
 function routeMode(req){
   const url=new URL(req.url||"/api/support","https://internal.invalid");
@@ -16,6 +17,7 @@ module.exports=async function(req,res){
   try{
     const user=await verifyUser(req);
     if(!user) return json(res,401,{error:mode==="admin"?"Authentication required":"Please log in again."});
+    if(mode==="creator-dna") return handleCreatorDna(req,res,user,req.body||{});
 
     if(mode==="admin"){
       if(!isAdmin(user.uid)) return json(res,403,{error:"Admin access required"});
