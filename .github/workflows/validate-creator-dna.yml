@@ -1,0 +1,26 @@
+name: Validate Creator DNA API
+on:
+  push:
+    branches: [main]
+    paths:
+      - "api/creator-dna.js"
+      - "api/_lib/firebase.js"
+      - ".github/workflows/validate-creator-dna.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "api/creator-dna.js"
+      - "api/_lib/firebase.js"
+      - ".github/workflows/validate-creator-dna.yml"
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check Creator DNA API syntax
+        run: |
+          node --check api/creator-dna.js
+          node --check api/_lib/firebase.js
