@@ -52,7 +52,7 @@ function createRecord(uid) {
   const seed = parseInt(seedHex, 16) >>> 0;
   return {
     schemaVersion: 1,
-    dnaId: "GVDNA-" + hash32(uid, 0x811c9dc5) + hash32(uid, 0x9e3779b9).toUpperCase(),
+    dnaId: ("GVDNA-" + hash32(uid, 0x811c9dc5) + hash32(uid, 0x9e3779b9)).toUpperCase(),
     ownerUid: uid,
     createdAt: Date.now(),
     updatedAt: Date.now(),
