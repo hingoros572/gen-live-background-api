@@ -31,6 +31,26 @@ async function db(path, options={}) {
   if(!response.ok) throw new Error(data?.error||"Firebase database request failed");
   return data;
 }
+
+async function dbTransaction(path, updater, maxAttempts=8) {
+  const token=await adminToken();
+  const url=DB+path+".json";
+  for(let attempt=0;attempt<maxAttempts;attempt++){
+    const read=await fetch(url,{headers:{Authorization:"Bearer "+token,"X-Firebase-ETag":"true"}});
+    const current=await read.json().catch(()=>null);
+    if(!read.ok)throw new Error(current?.error||"Firebase transaction read failed");
+    const etag=read.headers.get("ETag");
+    const next=updater(current);
+    if(next===undefined)return {committed:false,value:current};
+    const write=await fetch(url,{method:"PUT",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","If-Match":etag||"null_etag"},body:JSON.stringify(next)});
+    const saved=await write.json().catch(()=>null);
+    if(write.status===412)continue;
+    if(!write.ok)throw new Error(saved?.error||"Firebase transaction write failed");
+    return {committed:true,value:saved};
+  }
+  throw new Error("Firebase transaction conflicted too many times");
+}
+
 async function verifyUser(req) {
   const header=String(req.headers.authorization||"");
   const match=header.match(/^Bearer\s+(.+)$/i);
@@ -51,4 +71,4 @@ function cors(req,res){
   res.setHeader("Vary","Origin");res.setHeader("Access-Control-Allow-Methods","GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers","Content-Type, Authorization");
 }
-module.exports={db,verifyUser,json,cors};
+module.exports={db,dbTransaction,verifyUser,json,cors};
