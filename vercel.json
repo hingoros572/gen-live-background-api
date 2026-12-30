@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/creator-dna",
+      "destination": "/api/support?mode=creator-dna"
+    },
+    {
       "source": "/api/admin/support",
       "destination": "/api/support?mode=admin"
     },
