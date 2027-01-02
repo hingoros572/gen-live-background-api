@@ -165,9 +165,9 @@ module.exports = async function handler(req, res) {
     if (!mediaUrl) return sendJson(res, 400, { error: "Cloudinary video URL dena zaroori hai." });
     let parsed;
     try { parsed = new URL(mediaUrl); } catch { return sendJson(res, 400, { error: "Video URL valid nahi." }); }
-    if (parsed.protocol !== "https:" || parsed.hostname !== "res.cloudinary.com" || !parsed.pathname.includes("/video/upload/")) {
-      return sendJson(res, 400, { error: "Sirf public Cloudinary video URL allowed hai." });
-    }
+  const cloudinaryVideo = parsed.protocol === "https:" && parsed.hostname === "res.cloudinary.com" && parsed.pathname.includes("/video/upload/");
+  const b2Video = parsed.protocol === "https:" && parsed.hostname === "s3.us-east-005.backblazeb2.com" && parsed.pathname.startsWith("/gen-video-live-storage/users/");
+  if (!cloudinaryVideo && !b2Video) return sendJson(res, 400, { error: "Sirf verified Cloudinary ya B2 video URL allowed hai." });
 
     stage = "cloudinary_download";
     const videoResponse = await fetch(mediaUrl);
