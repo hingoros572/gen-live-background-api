@@ -1,6 +1,6 @@
 const { PutObjectCommand, GetObjectCommand, HeadObjectCommand } = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
-const { verifyUser, json, cors } = require("../_lib/firebase");
+const { verifyUser, json, cors, db } = require("../_lib/firebase");
 const { config, makeObjectKey } = require("../_lib/b2");
 
 const MAX_BYTES = 1024 * 1024 * 1024;
@@ -10,6 +10,24 @@ const KEY_PATTERN = /^users\/[a-zA-Z0-9_-]+\/(videos|images|audio|attachments|th
 module.exports = async function(req, res) {
   cors(req, res);
   if (req.method === "OPTIONS") return res.status(204).end();
+  if (req.method === "GET") {
+    try {
+      const key = String(req.query?.key || "");
+      if (!key || key.length > 1024 || key.startsWith("/") || key.includes("..") || !KEY_PATTERN.test(key)) return json(res, 400, { error: "Invalid public media key." });
+      const posts = await db("/posts");
+      const post = Object.values(posts || {}).find(item => item && String(item.videoStorageProvider || "") === "b2" && String(item.videoStorageKey || "") === key && String(item.privacy || "").toLowerCase() === "public" && key.startsWith("users/" + String(item.ownerId || "") + "/videos/"));
+      if (!post) return json(res, 404, { error: "Public video not found." });
+      const { client, bucket } = config();
+      await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+      const readUrl = await getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: 900 });
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.status(302).setHeader("Location", readUrl).end();
+    } catch (error) {
+      if (error?.$metadata?.httpStatusCode === 404 || error?.name === "NotFound") return json(res, 404, { error: "Media not found." });
+      console.error("B2 public playback error:", error);
+      return json(res, 503, { error: "Public video playback is temporarily unavailable." });
+    }
+  }
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
   try {
     const user = await verifyUser(req);
