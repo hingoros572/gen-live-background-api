@@ -4,6 +4,8 @@
   "private": true,
   "description": "Standalone background API and LiveKit streaming engine for Gen Video Live testing",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@aws-sdk/s3-request-presigner": "^3.750.0",
     "livekit-server-sdk": "^2.15.3"
   }
 }
