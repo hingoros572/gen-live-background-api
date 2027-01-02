@@ -29,6 +29,23 @@ module.exports = async function handler(req, res) {
     const action = String(body.action || "").trim();
     const trackKind = String(body.trackKind || "audio").toLowerCase();
     if (!/^[a-zA-Z0-9_-]{3,64}$/.test(roomName)) return send(res, 400, { error: "A valid roomName is required." });
+    if (String(req.query?.operation || body.operation || "") === "match-mode") {
+      const mode = String(body.mode || "").trim();
+      if (!["1v1", "2v2"].includes(mode)) return send(res, 400, { error: "Match mode must be 1v1 or 2v2." });
+      const matchRooms = await service.listRooms([roomName]);
+      const matchRoom = matchRooms && matchRooms[0];
+      if (!matchRoom) return send(res, 404, { error: "Live room is no longer available." });
+      const matchMetadata = parseMetadata(matchRoom.metadata);
+      if (matchMetadata.ownerUid !== ownerUid) return send(res, 403, { error: "Only the Live host can set match mode." });
+      const matchParticipants = await service.listParticipants(roomName);
+      const nonHostParticipants = (matchParticipants || []).filter(participant => {
+        const participantMetadata = parseMetadata(participant.metadata);
+        return participantMetadata.uid !== ownerUid;
+      });
+      if (nonHostParticipants.length) return send(res, 409, { error: "Match mode cannot be changed after other creators or viewers have joined. Set it before inviting partners." });
+      await service.updateRoomMetadata(roomName, JSON.stringify({ ...matchMetadata, matchMode: mode, matchConfiguredAt: Date.now() }));
+      return send(res, 200, { ok: true, mode, maxCreators: mode === "1v1" ? 2 : 4, teamCount: 2, creatorsPerTeam: mode === "1v1" ? 1 : 2 });
+    }
     if (!identity || identity.length > 128) return send(res, 400, { error: "A valid guest identity is required." });
     if (!["grant", "mute", "unmute", "mute_camera", "unmute_camera", "remove"].includes(action)) return send(res, 400, { error: "Unsupported guest action." });
     const service = new RoomServiceClient(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
