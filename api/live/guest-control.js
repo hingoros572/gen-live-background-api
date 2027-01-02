@@ -29,6 +29,7 @@ module.exports = async function handler(req, res) {
     const action = String(body.action || "").trim();
     const trackKind = String(body.trackKind || "audio").toLowerCase();
     if (!/^[a-zA-Z0-9_-]{3,64}$/.test(roomName)) return send(res, 400, { error: "A valid roomName is required." });
+    const service = new RoomServiceClient(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
     if (String(req.query?.operation || body.operation || "") === "match-mode") {
       const mode = String(body.mode || "").trim();
       if (!["1v1", "2v2"].includes(mode)) return send(res, 400, { error: "Match mode must be 1v1 or 2v2." });
@@ -48,7 +49,6 @@ module.exports = async function handler(req, res) {
     }
     if (!identity || identity.length > 128) return send(res, 400, { error: "A valid guest identity is required." });
     if (!["grant", "mute", "unmute", "mute_camera", "unmute_camera", "remove"].includes(action)) return send(res, 400, { error: "Unsupported guest action." });
-    const service = new RoomServiceClient(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
     const rooms = await service.listRooms([roomName]);
     const room = rooms && rooms[0];
     if (!room) return send(res, 404, { error: "Live room is no longer available." });
